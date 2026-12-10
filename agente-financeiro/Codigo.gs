@@ -16,7 +16,8 @@
  *   MEU_NUMERO       seu WhatsApp pessoal com DDI e DDD, só números (ex.: 5511987654321)
  * Opcionais:
  *   GEMINI_MODEL     padrão: gemini-3.1-flash-lite
- *   GRAPH_VERSION    padrão: v23.0
+ *   GRAPH_VERSION    padrão: v25.0
+ *   WABA_ID          "Identificação da conta de mensagens" (só para ligarWebhookNaConta)
  */
 
 const ABA_GASTOS = 'Gastos';
@@ -288,7 +289,7 @@ function apagarUltimo_() {
 // ---------------------------------------------------------------
 
 function graph_(caminho) {
-  return 'https://graph.facebook.com/' + prop_('GRAPH_VERSION', 'v23.0') + '/' + caminho;
+  return 'https://graph.facebook.com/' + prop_('GRAPH_VERSION', 'v25.0') + '/' + caminho;
 }
 
 function enviar_(para, texto) {
@@ -389,4 +390,17 @@ function testarSemWhatsApp() {
 /** Testa o envio pelo WhatsApp: você deve receber uma mensagem. */
 function testarEnvio() {
   enviar_(prop_('MEU_NUMERO'), 'Olá! Sou seu agente financeiro. 👋\n\n' + ajuda_());
+}
+
+/**
+ * Liga o app à sua conta do WhatsApp para as mensagens de verdade chegarem.
+ * Rode uma vez, depois de configurar o webhook. Precisa da propriedade WABA_ID.
+ */
+function ligarWebhookNaConta() {
+  const resp = UrlFetchApp.fetch(graph_(prop_('WABA_ID') + '/subscribed_apps'), {
+    method: 'post',
+    headers: { Authorization: 'Bearer ' + prop_('WHATSAPP_TOKEN') },
+    muteHttpExceptions: true
+  });
+  console.log(resp.getResponseCode() + ' ' + resp.getContentText());
 }

@@ -109,6 +109,21 @@ Salve. Depois, no editor, rode **testarEnvio** (▶ Executar). Deve chegar no se
 3. Clique em **Verificar e salvar**.
 4. Ainda em Webhook, em **Campos do webhook**, clique em **Gerenciar** e **assine (Subscribe)** o campo **messages**.
 
+### Publicar o app (para as mensagens de verdade chegarem)
+Enquanto o app está "Não publicado", a Meta só manda mensagens de teste do painel. Para publicar:
+1. Em **Configurações do app → Básico**, preencha:
+   - **URL da Política de Privacidade:** `https://maribeirog3w-cloud.github.io/lista-compras/agente-financeiro/privacidade.html`
+   - **URL de exclusão de dados:** o mesmo endereço
+   - **Ícone do app:** pode usar o `icon-512.png` da lista de compras
+   - **Categoria:** Utilidades (ou "Estilo de vida")
+   - Clique em **Salvar alterações**
+2. No menu da esquerda, clique em **Publicar** e depois no botão **Publicar** (canto de baixo).
+
+### Ligar o app à sua conta do WhatsApp
+1. Na tela **Etapa 1. Experimente**, copie a **Identificação da conta de mensagens** (WABA ID).
+2. No Apps Script, crie a propriedade `WABA_ID` com esse número.
+3. No editor, rode a função **ligarWebhookNaConta** (▶ Executar). No registro deve aparecer `200 {"success":true}`.
+
 ### Testar de verdade 🎉
 Do seu WhatsApp, mande para o número do agente:
 - `gastei 30 reais de comida`
