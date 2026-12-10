@@ -81,6 +81,7 @@ function tratarMensagem_(msg) {
     enviar_(msg.from, resposta);
   } catch (err) {
     console.error('Erro ao tratar mensagem: ' + (err && err.stack || err));
+    registrarErro_('Erro ao tratar mensagem: ' + (err && err.message || err));
     enviar_(msg.from, 'Ops, não consegui anotar agora. Pode mandar de novo daqui a pouco?');
   } finally {
     lock.releaseLock();
@@ -293,6 +294,10 @@ function graph_(caminho) {
 }
 
 function enviar_(para, texto) {
+  // Responde sempre para MEU_NUMERO (o mesmo formato cadastrado na Meta).
+  // Evita o problema do 9º dígito dos celulares do Brasil.
+  const meu = prop_('MEU_NUMERO', '');
+  if (meu && mesmoNumero_(para, meu)) para = meu.replace(/\D/g, '');
   const resp = UrlFetchApp.fetch(graph_(prop_('PHONE_NUMBER_ID') + '/messages'), {
     method: 'post',
     contentType: 'application/json',
@@ -302,6 +307,7 @@ function enviar_(para, texto) {
   });
   if (resp.getResponseCode() !== 200) {
     console.error('Falha ao enviar: ' + resp.getResponseCode() + ' ' + resp.getContentText());
+    registrarErro_('Falha ao enviar para ' + para + ': ' + resp.getResponseCode() + ' ' + resp.getContentText());
   }
 }
 
@@ -325,6 +331,17 @@ function baixarMidia_(idMidia) {
 // ---------------------------------------------------------------
 // Utilidades
 // ---------------------------------------------------------------
+
+/** Guarda erros na aba "Erros" da planilha, para facilitar a investigação. */
+function registrarErro_(texto) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const aba = ss.getSheetByName('Erros') || ss.insertSheet('Erros');
+    aba.appendRow([new Date(), String(texto).slice(0, 2000)]);
+  } catch (e) {
+    console.error('Não consegui registrar o erro: ' + e);
+  }
+}
 
 function prop_(nome, padrao) {
   const v = PropertiesService.getScriptProperties().getProperty(nome);
