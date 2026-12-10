@@ -49,6 +49,11 @@ function doPost(e) {
     const valor = (((corpo.entry || [])[0] || {}).changes || [])[0];
     const msg = valor && valor.value && valor.value.messages && valor.value.messages[0];
     if (msg) tratarMensagem_(msg);
+    // Avisos de entrega: se uma resposta não chegou, anota o motivo na aba Erros.
+    const status = valor && valor.value && valor.value.statuses && valor.value.statuses[0];
+    if (status && status.status === 'failed') {
+      registrarErro_('Resposta não entregue para ' + status.recipient_id + ': ' + JSON.stringify(status.errors || ''));
+    }
   } catch (err) {
     console.error('Erro no doPost: ' + (err && err.stack || err));
   }
