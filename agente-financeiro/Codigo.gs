@@ -14,6 +14,9 @@
  *   PHONE_NUMBER_ID  "Identificação do número de telefone" na tela da API do WhatsApp
  *   VERIFY_TOKEN     uma senha qualquer que você inventa (a mesma vai no webhook da Meta)
  *   MEU_NUMERO       seu WhatsApp pessoal com DDI e DDD, só números (ex.: 5511987654321)
+ * Telegram (opcional, pode usar junto ou no lugar do WhatsApp):
+ *   TELEGRAM_TOKEN   token do bot criado no @BotFather
+ *   TELEGRAM_CHAT_ID preenchido sozinho na 1ª mensagem que você mandar ao bot
  * Opcionais:
  *   GEMINI_MODEL     padrão: gemini-3.1-flash-lite
  *   GRAPH_VERSION    padrão: v25.0
@@ -46,6 +49,10 @@ function doGet(e) {
 function doPost(e) {
   try {
     const corpo = JSON.parse(e.postData.contents);
+    if (corpo.update_id !== undefined) {   // veio do Telegram
+      tratarTelegram_(corpo);
+      return ContentService.createTextOutput('ok');
+    }
     const valor = (((corpo.entry || [])[0] || {}).changes || [])[0];
     const msg = valor && valor.value && valor.value.messages && valor.value.messages[0];
     if (msg) tratarMensagem_(msg);
@@ -331,6 +338,111 @@ function baixarMidia_(idMidia) {
   const info = JSON.parse(UrlFetchApp.fetch(graph_(idMidia), { headers: auth }).getContentText());
   const arquivo = UrlFetchApp.fetch(info.url, { headers: auth });
   return { mime: info.mime_type, base64: Utilities.base64Encode(arquivo.getContent()) };
+}
+
+// ---------------------------------------------------------------
+// Telegram
+// ---------------------------------------------------------------
+
+function telegram_(metodo, dados) {
+  const resp = UrlFetchApp.fetch('https://api.telegram.org/bot' + prop_('TELEGRAM_TOKEN') + '/' + metodo, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify(dados || {}),
+    muteHttpExceptions: true
+  });
+  const json = JSON.parse(resp.getContentText());
+  if (!json.ok) registrarErro_('Telegram ' + metodo + ': ' + resp.getContentText());
+  return json;
+}
+
+function tratarTelegram_(upd) {
+  const msg = upd.message || upd.edited_message;
+  if (!msg || !msg.chat) return;
+
+  // O Telegram pode reenviar a mesma mensagem: ignora repetidas.
+  const cache = CacheService.getScriptCache();
+  if (cache.get('tg_' + upd.update_id)) return;
+  cache.put('tg_' + upd.update_id, '1', 21600);
+
+  // Só responde a você: a 1ª conversa que falar com o bot fica gravada como a sua.
+  const props = PropertiesService.getScriptProperties();
+  const dono = props.getProperty('TELEGRAM_CHAT_ID');
+  const chat = String(msg.chat.id);
+  if (!dono) {
+    props.setProperty('TELEGRAM_CHAT_ID', chat);
+  } else if (dono.trim() !== chat) {
+    return;
+  }
+
+  const responder = function (texto) { telegram_('sendMessage', { chat_id: msg.chat.id, text: texto }); };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    if (msg.text && msg.text.indexOf('/start') === 0) {
+      responder('Olá! Sou seu agente financeiro. 👋\n\n' + ajuda_());
+      return;
+    }
+    const entrada = montarEntradaTelegram_(msg);
+    if (!entrada) {
+      responder('Por enquanto eu entendo texto, áudio e foto. Me mande o gasto de um desses jeitos. 🙂');
+      return;
+    }
+    responder(processar_(entrada, { id: 'tg-' + upd.update_id }));
+  } catch (err) {
+    registrarErro_('Telegram, erro ao tratar mensagem: ' + (err && err.message || err));
+    responder('Ops, não consegui anotar agora. Pode mandar de novo daqui a pouco?');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function montarEntradaTelegram_(msg) {
+  if (msg.text) {
+    return { origem: 'Texto', texto: msg.text, partes: [{ text: msg.text }] };
+  }
+  const audio = msg.voice || msg.audio;
+  if (audio) {
+    const m = baixarTelegram_(audio.file_id, audio.mime_type || 'audio/ogg');
+    return {
+      origem: 'Áudio', texto: '(áudio)',
+      partes: [{ text: 'O usuário mandou este áudio:' }, { inline_data: { mime_type: m.mime, data: m.base64 } }]
+    };
+  }
+  let fotoId = null, mime = 'image/jpeg';
+  if (msg.photo && msg.photo.length) fotoId = msg.photo[msg.photo.length - 1].file_id;
+  if (msg.document && /^image\//.test(msg.document.mime_type || '')) { fotoId = msg.document.file_id; mime = msg.document.mime_type; }
+  if (fotoId) {
+    const legenda = msg.caption || '';
+    const m = baixarTelegram_(fotoId, mime);
+    return {
+      origem: 'Foto', texto: legenda || '(foto)',
+      partes: [
+        { text: 'O usuário mandou esta foto (provavelmente um cupom fiscal ou nota).' + (legenda ? ' Legenda: ' + legenda : '') },
+        { inline_data: { mime_type: m.mime, data: m.base64 } }
+      ]
+    };
+  }
+  return null;
+}
+
+function baixarTelegram_(fileId, mime) {
+  const info = telegram_('getFile', { file_id: fileId });
+  const url = 'https://api.telegram.org/file/bot' + prop_('TELEGRAM_TOKEN') + '/' + info.result.file_path;
+  const arq = UrlFetchApp.fetch(url);
+  return { mime: limparMime_(mime), base64: Utilities.base64Encode(arq.getContent()) };
+}
+
+/**
+ * Liga o bot do Telegram a este programa. Rode uma vez, depois de criar a
+ * propriedade TELEGRAM_TOKEN e de implantar o App da Web.
+ */
+function ligarTelegram() {
+  const url = prop_('WEBAPP_URL', '') || ScriptApp.getService().getUrl();
+  console.log('Endereço do programa: ' + url);
+  const r = telegram_('setWebhook', { url: url, allowed_updates: ['message', 'edited_message'] });
+  console.log(JSON.stringify(r));
 }
 
 // ---------------------------------------------------------------
